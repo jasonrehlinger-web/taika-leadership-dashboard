@@ -41,6 +41,9 @@
   .sync-pill.live .sync-label { color:var(--green); }
   .sync-pill.syncing .sync-label { color:var(--yellow); }
   .sync-pill.offline .sync-label { color:var(--red); }
+  .last-updated { align-self:flex-end; font-family:'Nunito',sans-serif; font-size:0.72rem; color:var(--muted); cursor:pointer; padding:2px 4px; border-radius:6px; transition:color 0.2s,background 0.2s; white-space:nowrap; max-width:260px; overflow:hidden; text-overflow:ellipsis; }
+  .last-updated:hover { color:var(--sub); background:var(--surface2); }
+  .last-updated b { color:var(--sub); font-weight:800; }
 
   /* ── SCORECARD ── */
   .scorecard { display:flex; gap:12px; padding:18px 48px; border-bottom:2px solid var(--border); flex-wrap:wrap; align-items:center; background:linear-gradient(135deg,#fffdf5,#faf4e4); }
@@ -382,6 +385,7 @@
     <div class="meta-field"><label>Week of</label><input type="text" id="weekOfInput" placeholder="e.g. June 2, 2026"></div>
     <div class="meta-field"><label>Prepared by</label><input type="text" id="prepByInput" placeholder="Name"></div>
     <div class="sync-pill" id="syncPill"><div class="sync-dot"></div><span class="sync-label" id="syncLabel">Loading</span></div>
+    <div class="last-updated" id="lastUpdated" title="Click to set the name teammates see" onclick="changeUserName()"></div>
   </div>
 </header>
 <div class="tab-bar">
@@ -457,6 +461,8 @@ const RECORD_ID = 1;
 const _sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let _remoteApplying = false, _saveTimer = null, _pendingRemote = null;
 let _localRev = 0, _saving = false, _saveAgain = false, _wasSubscribed = false;
+let _userName = '';
+try{_userName=localStorage.getItem('taika_user_name')||'';}catch(e){}
 // True when the user is actively typing in an editable field (protect their in-progress edits)
 function isUserEditing(){
   const el=document.activeElement;
@@ -469,6 +475,7 @@ function applyRemoteState(state){
   if(isUserEditing()){_pendingRemote=state;setSyncStatus('live');return;}
   _remoteApplying=true;applyState(state);setSyncStatus('live');
   if(typeof state._rev==='number')_localRev=state._rev;
+  updateLastUpdatedDisplay(state._updatedBy,state._updatedAt);
   setTimeout(()=>{_remoteApplying=false;},200);
 }
 // When the user stops editing, apply any remote update that arrived meanwhile
@@ -480,6 +487,7 @@ document.addEventListener('focusout',function(){
       const s=_pendingRemote;_pendingRemote=null;
       _remoteApplying=true;applyState(s);setSyncStatus('live');
       if(typeof s._rev==='number')_localRev=s._rev;
+      updateLastUpdatedDisplay(s._updatedBy,s._updatedAt);
       setTimeout(()=>{_remoteApplying=false;},200);
     }
   },350);
@@ -496,6 +504,32 @@ const DB_KEY_VAL = IS_DEPT ? _deptParam : RECORD_ID;
 const LOCAL_KEY = IS_DEPT ? `taika_dept_${_deptParam}` : 'taika_ryg_v2';
 const _clientId = Math.random().toString(36).slice(2);
 
+function getUserName(){
+  if(!_userName){
+    let n=null;try{n=prompt('Enter your name so teammates can see who updated the board:');}catch(e){}
+    _userName=(n&&n.trim())||'Someone';
+    try{localStorage.setItem('taika_user_name',_userName);}catch(e){}
+  }
+  return _userName;
+}
+function changeUserName(){
+  let n=null;try{n=prompt('Your name (shown to teammates on updates):',_userName);}catch(e){}
+  if(n&&n.trim()){_userName=n.trim();try{localStorage.setItem('taika_user_name',_userName);}catch(e){}}
+}
+function _fmtUpdated(iso){
+  if(!iso)return '';
+  const d=new Date(iso);if(isNaN(d))return '';
+  const now=new Date();
+  const sameDay=d.toDateString()===now.toDateString();
+  const time=d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+  return sameDay?('today at '+time):(d.toLocaleDateString('en-US',{month:'short',day:'numeric'})+' at '+time);
+}
+function updateLastUpdatedDisplay(by,at){
+  const el=document.getElementById('lastUpdated');if(!el)return;
+  if(!by&&!at){el.textContent='';return;}
+  const when=_fmtUpdated(at);
+  el.innerHTML='Last updated by <b>'+esc(by||'Someone')+'</b>'+(when?(' · '+when):'');
+}
 function setSyncStatus(s){const pill=document.getElementById('syncPill');const label=document.getElementById('syncLabel');if(!pill||!label)return;pill.className='sync-pill '+s;label.textContent={live:'Live',syncing:'Syncing',offline:'Offline',loading:'Loading'}[s]||s;}
 
 const WINS=['New weekend worker — Claude','Significant accounting optimization','59% profit margin'];;
@@ -958,7 +992,7 @@ async function doSave(){
       if(!isUserEditing()){
         // Pull in the fresh data instead of overwriting the meeting's updates
         _remoteApplying=true;applyState(cur.state);_remoteApplying=false;
-        _localRev=serverRev;setSyncStatus('live');
+        _localRev=serverRev;updateLastUpdatedDisplay(cur.state._updatedBy,cur.state._updatedAt);setSyncStatus('live');
         return;
       }
       // User is mid-edit: adopt server rev so their in-flight change writes on top
@@ -967,9 +1001,12 @@ async function doSave(){
     const state=captureState();
     _localRev=_localRev+1;
     state._rev=_localRev;
+    state._updatedBy=getUserName();
+    state._updatedAt=new Date().toISOString();
     localStorage.setItem(LOCAL_KEY,JSON.stringify(state));
-    const{error}=await _sb.from(DB_TABLE).upsert({[DB_KEY_COL]:DB_KEY_VAL,state:{...state,_clientId},updated_at:new Date().toISOString()});
+    const{error}=await _sb.from(DB_TABLE).upsert({[DB_KEY_COL]:DB_KEY_VAL,state:{...state,_clientId},updated_at:state._updatedAt});
     if(error)throw error;
+    updateLastUpdatedDisplay(state._updatedBy,state._updatedAt);
     setSyncStatus('live');
   }catch(e){console.warn('Save failed:',e);setSyncStatus('offline');}
   finally{_saving=false;if(_saveAgain){_saveAgain=false;doSave();}}
@@ -980,7 +1017,7 @@ async function loadState(){
   try{
     const{data,error}=await _sb.from(DB_TABLE).select('state').eq(DB_KEY_COL,DB_KEY_VAL).single();
     if(error||!data?.state||Object.keys(data.state).length===0){if(IS_DEPT){SECTIONS=[];render();setSyncStatus('offline');return false;}return loadFromLocal();}
-    applyState(data.state);_localRev=(data.state&&typeof data.state._rev==='number')?data.state._rev:0;setSyncStatus('live');return true;
+    applyState(data.state);_localRev=(data.state&&typeof data.state._rev==='number')?data.state._rev:0;updateLastUpdatedDisplay(data.state._updatedBy,data.state._updatedAt);setSyncStatus('live');return true;
   }catch(e){console.warn('Remote load failed:',e);setSyncStatus('offline');return loadFromLocal();}
 }
 
@@ -1009,7 +1046,7 @@ async function resyncNow(){
     if(data.state._clientId===_clientId&&serverRev===_localRev)return; // nothing newer than ours
     if(serverRev>=_localRev){
       _remoteApplying=true;applyState(data.state);_remoteApplying=false;
-      _localRev=serverRev;setSyncStatus('live');
+      _localRev=serverRev;updateLastUpdatedDisplay(data.state._updatedBy,data.state._updatedAt);setSyncStatus('live');
     }
   }catch(e){/* offline; ignore */}
 }
