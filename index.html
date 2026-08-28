@@ -456,6 +456,7 @@ const SUPABASE_KEY  = 'sb_publishable_UmQ1ni6871mzup_Wz7oO6w_pbqYinV5';  // Proj
 const RECORD_ID = 1;
 const _sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let _remoteApplying = false, _saveTimer = null, _pendingRemote = null;
+let _localRev = 0, _saving = false, _saveAgain = false, _wasSubscribed = false;
 // True when the user is actively typing in an editable field (protect their in-progress edits)
 function isUserEditing(){
   const el=document.activeElement;
@@ -467,6 +468,7 @@ function applyRemoteState(state){
   // Don't clobber what the user is currently typing — queue it until they finish
   if(isUserEditing()){_pendingRemote=state;setSyncStatus('live');return;}
   _remoteApplying=true;applyState(state);setSyncStatus('live');
+  if(typeof state._rev==='number')_localRev=state._rev;
   setTimeout(()=>{_remoteApplying=false;},200);
 }
 // When the user stops editing, apply any remote update that arrived meanwhile
@@ -477,6 +479,7 @@ document.addEventListener('focusout',function(){
       if(_saveTimer){_pendingRemote=null;clearTimeout(_saveTimer);_saveTimer=null;doSave();return;}
       const s=_pendingRemote;_pendingRemote=null;
       _remoteApplying=true;applyState(s);setSyncStatus('live');
+      if(typeof s._rev==='number')_localRev=s._rev;
       setTimeout(()=>{_remoteApplying=false;},200);
     }
   },350);
@@ -941,14 +944,35 @@ function applyState(state){
 function saveState(){if(_remoteApplying||_dragging)return;if(_saveTimer)clearTimeout(_saveTimer);_saveTimer=setTimeout(doSave,600);}
 
 async function doSave(){
+  if(_saving){_saveAgain=true;return;}   // never let two saves overlap
+  _saving=true;
   try{
     setSyncStatus('syncing');
+    // Optimistic concurrency: has the server advanced past what this tab has synced?
+    let cur=null;
+    try{const r=await _sb.from(DB_TABLE).select('state').eq(DB_KEY_COL,DB_KEY_VAL).maybeSingle();cur=r.data;}catch(_){}
+    const serverRev=(cur&&cur.state&&typeof cur.state._rev==='number')?cur.state._rev:0;
+    const serverClient=(cur&&cur.state)?cur.state._clientId:null;
+    if(serverRev>_localRev&&serverClient!==_clientId){
+      // This tab holds STALE data (someone saved newer). Do NOT clobber it.
+      if(!isUserEditing()){
+        // Pull in the fresh data instead of overwriting the meeting's updates
+        _remoteApplying=true;applyState(cur.state);_remoteApplying=false;
+        _localRev=serverRev;setSyncStatus('live');
+        return;
+      }
+      // User is mid-edit: adopt server rev so their in-flight change writes on top
+      _localRev=serverRev;
+    }
     const state=captureState();
+    _localRev=_localRev+1;
+    state._rev=_localRev;
     localStorage.setItem(LOCAL_KEY,JSON.stringify(state));
     const{error}=await _sb.from(DB_TABLE).upsert({[DB_KEY_COL]:DB_KEY_VAL,state:{...state,_clientId},updated_at:new Date().toISOString()});
     if(error)throw error;
     setSyncStatus('live');
   }catch(e){console.warn('Save failed:',e);setSyncStatus('offline');}
+  finally{_saving=false;if(_saveAgain){_saveAgain=false;doSave();}}
 }
 
 async function loadState(){
@@ -956,11 +980,11 @@ async function loadState(){
   try{
     const{data,error}=await _sb.from(DB_TABLE).select('state').eq(DB_KEY_COL,DB_KEY_VAL).single();
     if(error||!data?.state||Object.keys(data.state).length===0){if(IS_DEPT){SECTIONS=[];render();setSyncStatus('offline');return false;}return loadFromLocal();}
-    applyState(data.state);setSyncStatus('live');return true;
+    applyState(data.state);_localRev=(data.state&&typeof data.state._rev==='number')?data.state._rev:0;setSyncStatus('live');return true;
   }catch(e){console.warn('Remote load failed:',e);setSyncStatus('offline');return loadFromLocal();}
 }
 
-function loadFromLocal(){try{const raw=localStorage.getItem(LOCAL_KEY);if(!raw)return false;applyState(JSON.parse(raw));return true;}catch(e){return false;}}
+function loadFromLocal(){try{const raw=localStorage.getItem(LOCAL_KEY);if(!raw)return false;const st=JSON.parse(raw);applyState(st);if(st&&typeof st._rev==='number')_localRev=st._rev;return true;}catch(e){return false;}}
 
 function subscribeRealtime(){
   _sb.channel('ryg_dashboard')
@@ -970,10 +994,26 @@ function subscribeRealtime(){
       applyRemoteState(payload.new.state);
     })
     .subscribe(status=>{
-      if(status==='SUBSCRIBED')setSyncStatus('live');
+      if(status==='SUBSCRIBED'){setSyncStatus('live');if(_wasSubscribed)resyncNow();_wasSubscribed=true;}
       else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')setSyncStatus('offline');
     });
 }
+// Pull the latest state from the server (used on tab focus / realtime reconnect) so a
+// returning tab never holds stale data that it could then save over.
+async function resyncNow(){
+  if(isUserEditing()||_saving)return;
+  try{
+    const{data}=await _sb.from(DB_TABLE).select('state').eq(DB_KEY_COL,DB_KEY_VAL).maybeSingle();
+    if(!data||!data.state)return;
+    const serverRev=typeof data.state._rev==='number'?data.state._rev:0;
+    if(data.state._clientId===_clientId&&serverRev===_localRev)return; // nothing newer than ours
+    if(serverRev>=_localRev){
+      _remoteApplying=true;applyState(data.state);_remoteApplying=false;
+      _localRev=serverRev;setSyncStatus('live');
+    }
+  }catch(e){/* offline; ignore */}
+}
+function flushPendingSave(){if(_saveTimer){clearTimeout(_saveTimer);_saveTimer=null;doSave();}}
 
 function confirmNewWeek(){document.getElementById('newWeekModal').classList.add('open');}
 function switchTab(tab){
@@ -1114,6 +1154,17 @@ function doNewWeek(){
     if(IS_DEPT){document.getElementById('dashTitle').textContent=DEPT_DISPLAY_NAME+' Dashboard';document.getElementById('dashSubtitle').textContent='Weekly RYG Review';document.title=DEPT_DISPLAY_NAME+' Dashboard';}
   }
 })();
+
+// ── KEEP DATA FRESH & DON'T LOSE THE LAST EDIT ──
+// Reload latest when the tab comes back into view or regains focus (so edits start from fresh data)
+document.addEventListener('visibilitychange',function(){
+  if(document.visibilityState==='visible'){resyncNow();}
+  else{flushPendingSave();}
+});
+window.addEventListener('focus',function(){resyncNow();});
+// Persist any pending debounced edit before the tab closes / navigates away
+window.addEventListener('pagehide',function(){flushPendingSave();});
+window.addEventListener('beforeunload',function(){flushPendingSave();});
 function checkPw(){
   const val=document.getElementById('pwInput').value;
   if(val==='Buildingtaika'){
