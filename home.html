@@ -140,18 +140,27 @@ const PRESET_DEPTS=[
   }
 })();
 
-function checkPw(){
+async function checkPw(){
   const val=document.getElementById('pwInput').value;
-  if(val==='Buildingtaika'){
-    sessionStorage.setItem('taika_auth','1');
-    document.getElementById('pwGate').classList.add('hidden');
-    loadDepts();
-  } else {
-    const box=document.getElementById('pwInput');
-    document.getElementById('pwError').textContent='Incorrect password.';
-    box.classList.add('shake');
-    setTimeout(()=>box.classList.remove('shake'),400);
-  }
+  const box=document.getElementById('pwInput');
+  const btn=document.querySelector('.pw-btn');
+  if(!val){document.getElementById('pwError').textContent='Please enter a password.';return;}
+  btn.disabled=true;btn.textContent='Checking...';
+  try{
+    const resp=await fetch('/.netlify/functions/verify-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:val})});
+    const result=await resp.json();
+    if(result.ok){
+      sessionStorage.setItem('taika_auth','1');
+      document.getElementById('pwGate').classList.add('hidden');
+      loadDepts();
+    } else {
+      document.getElementById('pwError').textContent='Incorrect password.';
+      box.classList.add('shake');
+      setTimeout(()=>box.classList.remove('shake'),400);
+    }
+  }catch(e){
+    document.getElementById('pwError').textContent='Could not verify. Check your connection.';
+  }finally{btn.disabled=false;btn.textContent='Enter';}
 }
 
 // ── LOAD DEPARTMENTS ──
