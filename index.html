@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Leadership Dashboard — Weekly RYG</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googhleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg:#f7f2e8; --surface:#ffffff; --surface2:#f0e9d8; --border:#ddd0bb;
     --text:#1a1410; --sub:#5a4e40; --muted:#968070; --accent:#c48f0a;
     --shadow:rgba(100,70,30,0.10); --shadow-lg:rgba(100,70,30,0.16);
-    --green:#18995a; --green-bg:rgba(24,153,90,0.10); --green-border:rgba(24,153,90,0.32);
+    --green:#18995a; --green-bg:rgba(24,153,90,0.10); --green-border:rgba(24,153,90h,0.32);
     --yellow:#c9880a; --yellow-bg:rgba(201,136,10,0.10); --yellow-border:rgba(201,136,10,0.32);
     --red:#cc3b2d; --red-bg:rgba(204,59,45,0.10); --red-border:rgba(204,59,45,0.32);
   }
@@ -382,7 +382,7 @@
 <header>
   <div class="logo-block"><h1 id="dashTitle">Leadership Dashboard</h1><p id="dashSubtitle">Weekly RYG Review</p></div>
   <div class="header-meta"><a class='home-link' href='/home' id='homeLink' title='All Dashboards'>🏠 All Dashboards</a>
-    <div class="meta-field"><label>Week of</label><input type="text" id="weekOfInput" placeholder="e.g. June 2, 2026"></div>
+    <div class="meta-field"><label>Week of</label><input type="text" id="weekOfInput" placeholder="e.g. June 2, 2027"></div>
     <div class="meta-field"><label>Prepared by</label><input type="text" id="prepByInput" placeholder="Name"></div>
     <div class="sync-pill" id="syncPill"><div class="sync-dot"></div><span class="sync-label" id="syncLabel">Loading</span></div>
     <div class="last-updated" id="lastUpdated" title="Click to set the name teammates see" onclick="changeUserName()"></div>
@@ -403,8 +403,8 @@
 </div>
 <main>
   <div class="dfs-block">
-    <div class="dfs-label">🌟 Desired Future Statement — 2026</div>
-    <textarea class="dfs-text" id="dfsText" placeholder="Enter your desired future statement…" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';saveState()">By December 2026 we will make new and current contracts produce sales resulting in 2 million+ in revenue.</textarea>
+    <div class="dfs-label">🌟 Desired Future Statement — 2027</div>
+    <textarea class="dfs-text" id="dfsText" placeholder="Enter your desired future statement…" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';saveState()">By December 2027 we will make new and current contracts produce sales resulting in 2 million+ in revenue.</textarea>
   </div>
   <div class="wins-strip">
     <div class="wins-strip-header"><h3>🏆 Wins This Week</h3></div>
@@ -415,7 +415,7 @@
       <div class="sec-label">Thematic Goal — Quarter</div>
     </div>
     <input class="goal-title-input" id="goalTitleInput" value="Get Work Out of Contracts" placeholder="Thematic goal…" onchange="saveState()" oninput="saveState()">
-    <input class="goal-sub-input" id="goalSubInput" value="Target: $75K+ revenue/month with consistent monthly sales · Timeframe: June / July 2026" placeholder="Target, timeframe, context…" onchange="saveState()" oninput="saveState()">
+    <input class="goal-sub-input" id="goalSubInput" value="Target: $75K+ revenue/month with consistent monthly sales · Timeframe: June / July 2027" placeholder="Target, timeframe, context…" onchange="saveState()" oninput="saveState()">
     <div class="obj-section-label">Defining Objectives:</div>
     <div class="objectives-grid" id="objectivesGrid"></div>
     <button class="add-obj-btn" onclick="addObjective()">＋ Add Objective</button>
